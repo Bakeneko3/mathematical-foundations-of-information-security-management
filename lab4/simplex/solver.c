@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdlib.h>
 
 #include "../log.h"
 
@@ -254,4 +255,102 @@ static struct simplex_pivot simplex_find_pivot_step8(simplex_table_t table)
     return pivot;
 }
 
-static void simplex_apply_pivot_step9(simplex_table_t table);
+static void simplex_apply_pivot_step9(simplex_table_t table, struct simplex_pivot pivot)
+{
+    size_t rows, columns;
+    size_t j, i, k, l;
+    simplex_value_t aji, aki, ajl, akl;
+
+    rows = simplex_table_rows(table);
+    columns = simplex_table_columns(table);
+
+    k = pivot.row;
+    l = pivot.column;
+
+    akl = simplex_table_get(table, k, l);
+
+    for (j = 0; j < rows; j++) {
+        if (j == k) {
+            continue;
+        }
+        
+        for (i = 0; i < columns; i++) {
+            if (i == l) {
+                continue;
+            }
+
+            aji = simplex_table_get(table, j, i);
+            aki = simplex_table_get(table, k, i);
+            ajl = simplex_table_get(table, j, l);
+            simplex_table_set(table, j, i, aji - (aki * ajl) / akl);
+        }
+    }
+
+    for (j = 0; j < rows; j++) {
+        if (j == k) {
+            continue;
+        }
+
+        ajl = simplex_table_get(table, j, l);
+        simplex_table_set(table, j, l, -(ajl / akl));
+        /* по методичке -(1 / akl) */
+    }
+
+    for (i = 0; i < columns; i++) {
+        if (i == l) {
+            continue;
+        }
+
+        aki = simplex_table_get(table, k, i);
+        simplex_table_set(table, k, i, aki / akl);
+    }
+
+    simplex_table_set(table, k, l, 1.0 / akl);
+}
+
+enum simplex_status simplex_solve(simplex_table_t table)
+{
+    size_t iteration;
+    struct simplex_pivot pivot;
+
+    if (!table) {
+        log_err("null pointer\n");
+        return SIMPLEX_ERROR;
+    }
+
+    iteration = 0;    
+iter:
+    if (iteration >= SIMPLEX_MAX_ITERATIONS) {
+        return SIMPLEX_ITERATION_LIMIT;
+    }
+
+    iteration++;
+
+/* step3: */
+    if (!simplex_table_is_feasible(table)) {
+        pivot = simplex_find_pivot_step3(table);
+        goto step9;
+    }
+
+/* step4: */
+    if (!simplex_table_is_bounded(table)) {
+        return SIMPLEX_UNBOUNDED;
+    }
+
+/* step5: */
+    if (!simplex_solution_is_feasible(table)) {
+        goto step8;
+    }
+
+/* step6: */
+    if (simplex_solution_is_optimal(table)) {
+        return SIMPLEX_OPTIMAL;
+    }
+
+step8:
+    pivot = simplex_find_pivot_step8(table);
+
+step9:
+    simplex_apply_pivot_step9(table, pivot);
+    goto iter;
+}
